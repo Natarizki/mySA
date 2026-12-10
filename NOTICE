@@ -1,0 +1,19 @@
+mySA!
+Copyright (c) 2026 the mySA! authors (see AUTHORS)
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Third-party components
+----------------------
+
+RakNet (transport test oracle and capture proxy)
+    Copyright (c) 2014 Facebook, Inc. and RakNet contributors
+    License: BSD-3-Clause
+    Location: native/raknet-peer/vendor/raknet/LICENSE
+    Used unmodified, as a separate executable, to validate our
+    TypeScript RakNet implementation over the wire.
+
+MPL-2.0 text
+    Location: LICENSE

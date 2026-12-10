@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+.DS_Store
+native/**/build/
+native/**/vendor/**/build/
+.coverage/
