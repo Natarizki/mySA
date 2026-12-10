@@ -8,6 +8,7 @@ import { CString, dlopen, FFIType, suffix } from "bun:ffi";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { contains, readPe } from "./pe.ts";
 
 const NATIVE = fileURLToPath(new URL(".", import.meta.url));
 const OUT = join(NATIVE, "build");
@@ -77,8 +78,65 @@ console.log("C ABI: load, tick, unload verified through bun:ffi");
 
 const mingw = Bun.which("x86_64-w64-mingw32-gcc");
 if (mingw) {
-  compile(join(NATIVE, "client/src/client.c"), join(OUT, "mysa_client.dll"), mingw);
-  console.log("windows-mingw client stub compiled");
+  const { path: dllPath, via } = buildWindowsClient();
+
+  // Windows code cannot run here, so verify the artifact itself: a PE32+
+  // AMD64 image that actually exports the client ABI, plus the "windows"
+  // platform literal the stub returns.
+  const pe = readPe(dllPath);
+  if (pe.machine !== 0x8664) {
+    throw new Error(`expected AMD64 image, got machine 0x${pe.machine.toString(16)}`);
+  }
+  if (pe.magic !== 0x20b) {
+    throw new Error(`expected PE32+, got optional magic 0x${pe.magic.toString(16)}`);
+  }
+  for (const symbol of ["mysa_client_abi", "mysa_client_platform"]) {
+    if (!pe.exports.includes(symbol)) throw new Error(`dll is missing export ${symbol}`);
+  }
+  if (!contains(pe.bytes, "windows")) {
+    throw new Error('dll is missing the "windows" platform literal');
+  }
+
+  console.log(
+    `windows-mingw client stub verified (${via}): PE32+ x86-64, exports ${pe.exports.join(", ")}`,
+  );
 } else {
-  console.log("windows-mingw client stub SKIPPED (mingw-w64 not installed)");
+  console.log("windows-mingw client stub SKIPPED (x86_64-w64-mingw32-gcc not installed)");
+}
+
+/** Build the Windows client through the CMake toolchain when possible. */
+function buildWindowsClient(): { path: string; via: string } {
+  const cmake = Bun.which("cmake");
+  const ninja = Bun.which("ninja");
+
+  if (cmake && ninja) {
+    const dir = join(OUT, "windows");
+    run(
+      [
+        cmake,
+        "-S",
+        join(NATIVE, "client"),
+        "-B",
+        dir,
+        "-G",
+        "Ninja",
+        `-DCMAKE_TOOLCHAIN_FILE=${join(NATIVE, "toolchain/windows-mingw.cmake")}`,
+        "-DCMAKE_BUILD_TYPE=Release",
+      ],
+      "cmake configure (windows-mingw)",
+    );
+    run([cmake, "--build", dir], "cmake build (windows-mingw)");
+    return { path: join(dir, "mysa_client.dll"), via: "cmake toolchain" };
+  }
+
+  const out = join(OUT, "mysa_client.dll");
+  compile(join(NATIVE, "client/src/client.c"), out, "x86_64-w64-mingw32-gcc");
+  return { path: out, via: "direct gcc" };
+}
+
+function run(cmd: string[], what: string): void {
+  const result = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) {
+    throw new Error(`${what} failed\n${result.stdout.toString()}${result.stderr.toString()}`);
+  }
 }

@@ -23,7 +23,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified, 1 item open** |
+| 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified** |
 | 1 | Server core: sessions, streaming, deltas | planned |
 | 2 | SA-MP compat: handshake + RPC/sync codecs | planned |
 | 3 | Scripting: natives, callbacks, gamemodes | planned |
@@ -44,12 +44,24 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | G7 server | real UDP round trip against `@mysa/server` |
 | G9 AMX | header parsed, sections sliced, malformed images rejected |
 | G9 C ABI | host + sample built with clang, loaded via `bun:ffi`, tick dispatched |
+| G9 Windows | client DLL via the `windows-mingw` CMake toolchain, PE32+ x86-64 exports verified |
 | G10 license | SPDX on every source file |
 
-**Still open in Phase 0:** the Windows cross-build (needs `mingw-w64`). G2's
-oracle is fetched on demand by `native/raknet-peer/fetch.sh` and never
-committed; `bun run gate` diffs live against it when present and falls back to
-the recorded vectors otherwise.
+Phase 0 is complete. The G2 oracle is fetched on demand by
+`native/raknet-peer/fetch.sh` and never committed; `bun run gate` diffs live
+against it when present and falls back to the recorded vectors otherwise.
+
+## Toolchain
+
+Required: Bun and a C/C++ compiler (`clang`). Optional, used by the gate when
+present:
+
+| Tool | Gate step |
+|---|---|
+| `cmake` + `ninja` + `x86_64-w64-mingw32-gcc` (Termux: `llvm-mingw-w64`) | Windows cross-build, PE export check |
+| `clang++` | live RakNet wire oracle |
+
+A missing optional tool skips its check instead of failing the gate.
 
 ## Layout
 
