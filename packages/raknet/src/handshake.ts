@@ -49,12 +49,12 @@ function readU64BE(r: BitReader): bigint {
 
 function writeString16(w: BitWriter, value: string): void {
   const bytes = new TextEncoder().encode(value);
-  w.writeBits(bytes.length, 16);
+  writeU16BE(w, bytes.length);
   w.writeBytes(bytes);
 }
 
 function readString16(r: BitReader): string {
-  return new TextDecoder().decode(r.readBytes(r.readBits(16)));
+  return new TextDecoder().decode(r.readBytes(readU16BE(r)));
 }
 
 export function writeAddress(w: BitWriter, address: Address): void {
@@ -79,6 +79,45 @@ function base(id: number): BitWriter {
   w.writeBits(id, 8);
   w.writeBytes(RAKNET_MAGIC);
   return w;
+}
+
+function magicAt(bytes: Uint8Array, offset: number): boolean {
+  if (bytes.length < offset + RAKNET_MAGIC.length) return false;
+  for (let i = 0; i < RAKNET_MAGIC.length; i++) {
+    if (bytes[offset + i] !== RAKNET_MAGIC[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * RakPeer tells offline messages apart from reliability-layer datagrams by the
+ * position of the 16-byte offline magic, not by the first byte — the two spaces
+ * overlap numerically (a data datagram can start with 0x01, which is also
+ * ID_UNCONNECTED_PING). Mirrors `ProcessOfflineNetworkPacket` in RakPeer.cpp.
+ */
+export function isOfflinePacket(bytes: Uint8Array): boolean {
+  if (bytes.length < 1) return false;
+  switch (bytes[0]) {
+    case SystemId.UnconnectedPing:
+    case SystemId.UnconnectedPingOpenConnections:
+      return magicAt(bytes, 1 + 8);
+    case SystemId.UnconnectedPong:
+      return magicAt(bytes, 1 + 8 + 8);
+    case SystemId.OpenConnectionReply1:
+    case SystemId.OpenConnectionReply2:
+    case SystemId.OpenConnectionRequest1:
+    case SystemId.OpenConnectionRequest2:
+    case SystemId.ConnectionAttemptFailed:
+    case SystemId.NoFreeIncomingConnections:
+    case SystemId.ConnectionBanned:
+    case SystemId.AlreadyConnected:
+      return magicAt(bytes, 1);
+    case SystemId.IncompatibleProtocolVersion:
+      // RakNet checks offset 2; we write version + guid before the magic.
+      return magicAt(bytes, 2) || magicAt(bytes, 1 + 1 + 8);
+    default:
+      return false;
+  }
 }
 
 /* ---------------------------------------------------------------- offline */

@@ -24,20 +24,20 @@ export const u8: Codec<number> = {
 
 export const u16: Codec<number> = {
   kind: "u16",
-  write: (w, v) => void w.writeBits(v, 16),
-  read: (r) => r.readBits(16),
+  write: (w, v) => void w.writeU16Le(v),
+  read: (r) => r.readU16Le(),
 };
 
 export const u32: Codec<number> = {
   kind: "u32",
-  write: (w, v) => void w.writeBits(v, 32),
-  read: (r) => r.readBits(32),
+  write: (w, v) => void w.writeU32Le(v),
+  read: (r) => r.readU32Le(),
 };
 
 export const i32: Codec<number> = {
   kind: "i32",
-  write: (w, v) => void w.writeBits(v, 32),
-  read: (r) => r.readBits(32) | 0,
+  write: (w, v) => void w.writeU32Le(v >>> 0),
+  read: (r) => r.readU32Le() | 0,
 };
 
 export const bool: Codec<boolean> = {
@@ -51,11 +51,11 @@ export const f32: Codec<number> = {
   write: (w, v) => {
     const view = new DataView(new ArrayBuffer(4));
     view.setFloat32(0, v, true);
-    w.writeBits(view.getUint32(0, true), 32);
+    w.writeU32Le(view.getUint32(0, true));
   },
   read: (r) => {
     const view = new DataView(new ArrayBuffer(4));
-    view.setUint32(0, r.readBits(32), true);
+    view.setUint32(0, r.readU32Le(), true);
     return view.getFloat32(0, true);
   },
 };
@@ -89,10 +89,10 @@ export const shortBytes: Codec<Uint8Array> = {
   kind: "shortBytes",
   write: (w, v) => {
     if (v.length > 0xffff) throw new RangeError(`shortBytes: ${v.length} exceeds 65535`);
-    w.writeBits(v.length, 16);
+    w.writeU16Le(v.length);
     w.writeBytes(v);
   },
-  read: (r) => r.readBytes(r.readBits(16)),
+  read: (r) => r.readBytes(r.readU16Le()),
 };
 
 export type Shape = Record<string, Codec<unknown>>;

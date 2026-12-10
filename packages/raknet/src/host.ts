@@ -22,6 +22,7 @@ import {
   encodeOpenConnectionRequest1,
   encodeOpenConnectionRequest2,
   encodeUnconnectedPong,
+  isOfflinePacket,
   parseAddress,
   type OpenConnectionRequest1,
 } from "./handshake.ts";
@@ -95,8 +96,9 @@ export class Host {
     session.mtu = MTU_LADDER[0];
     session.mtuIndex = 0;
     session.lastHandshakeAt = this.link.now();
-    session.sendControl(encodeOpenConnectionRequest1(session.mtu));
-    session.flush(this.link.now());
+    // OpenConnectionRequest1 is an *offline* message: it travels raw, outside
+    // the reliability layer, exactly as RakPeer sends it.
+    this.link.send(remote, encodeOpenConnectionRequest1(session.mtu));
     return session;
   }
 
@@ -172,9 +174,9 @@ export class Host {
 
     if (this.#options.onRawPacket?.(from, bytes)) return;
 
-    // Offline/system packets may arrive unwrapped (a bare RakNet id has the
-    // high bit clear); data datagrams always start with a flag byte >= 0x80.
-    if ((bytes[0]! & 0x80) === 0) {
+    // Offline/system messages are recognised by the offline magic, exactly as
+    // RakPeer does. Everything else is a reliability-layer datagram.
+    if (isOfflinePacket(bytes)) {
       const session = this.#sessions.get(from) ?? (this.role === "server" ? this.#createSession(from) : undefined);
       if (session) this.#handleControl(session, bytes, now, true);
       return;
@@ -257,7 +259,10 @@ export class Host {
         session.mtu = Math.min(session.mtu, reply2.mtu);
         session.phase = 3;
         session.lastHandshakeAt = now;
-        reply(encodeConnectionRequest(session.guid, BigInt(now)));
+        // ConnectionRequest is the first *online* message: it goes through
+        // the reliability layer from here on.
+        session.sendControl(encodeConnectionRequest(session.guid, BigInt(now)));
+        session.flush(now);
         return;
       }
 
@@ -326,15 +331,14 @@ export class Host {
         }
         session.mtuIndex = next;
         session.mtu = MTU_LADDER[next]!;
-        session.sendControl(encodeOpenConnectionRequest1(session.mtu));
-        session.flush(now);
+        this.link.send(session.remote, encodeOpenConnectionRequest1(session.mtu));
         return;
       }
       case 2:
-        session.sendControl(
+        this.link.send(
+          session.remote,
           encodeOpenConnectionRequest2(parseAddress(session.remote), session.mtu, session.guid),
         );
-        session.flush(now);
         return;
       case 3:
         session.sendControl(encodeConnectionRequest(session.guid, BigInt(now)));

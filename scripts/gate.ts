@@ -14,6 +14,7 @@ const steps: Step[] = [
     env: { FUZZ_ITERS: "1000000" },
   },
   { name: "G3/G4/G5 transport", cmd: ["bun", "test", "packages/raknet"] },
+  { name: "G2 RakNet wire oracle", cmd: ["bun", "run", "scripts/raknet-oracle.ts"] },
   { name: "G6 query/RCON", cmd: ["bun", "test", "packages/samp-compat"] },
   { name: "G7 server over UDP", cmd: ["bun", "test", "packages/server"] },
   { name: "G9 AMX header", cmd: ["bun", "test", "packages/amx"] },

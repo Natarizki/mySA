@@ -6,3 +6,7 @@ dist/
 native/**/build/
 native/**/vendor/**/build/
 .coverage/
+
+# RakNet oracle source: fetched by native/raknet-peer/fetch.sh, never committed
+# (~140 MB of upstream BSD-3-Clause code; see NOTICE).
+native/raknet-peer/vendor/

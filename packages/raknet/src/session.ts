@@ -6,19 +6,17 @@
  */
 import { BitReader } from "@mysa/protocol";
 import {
+  DatagramHeaderBytes,
   Defaults,
   Reliability,
   SystemId,
+  hasSequencingIndex,
   hasSequence,
   isReliable,
-  seqAfter,
+  seqAfter24,
   type ReliabilityId,
 } from "./constants.ts";
-import {
-  decodeAckBody,
-  encodeAckDatagram,
-  readDatagramHeader,
-} from "./datagram.ts";
+import { encodeAckDatagram, encodeDataDatagram, readDatagramHeader, readRangeList } from "./datagram.ts";
 import {
   decodeEncapsulated,
   encodeEncapsulated,
@@ -51,6 +49,7 @@ interface OutPacket {
   channel: number;
   payload: Uint8Array;
   sequence: number;
+  sequencingIndex: number;
   messageNumber: number;
   split: SplitInfo | undefined;
   attempts: number;
@@ -151,6 +150,7 @@ export class Session {
       channel: 0,
       payload,
       sequence: 0,
+      sequencingIndex: 0,
       messageNumber: 0,
       split: undefined,
       attempts: 0,
@@ -168,11 +168,13 @@ export class Session {
     const sequenced = hasSequence(reliability);
 
     if (parts.length === 1) {
+      const sequence = sequenced ? this.#takeSequence(channel) : 0;
       this.#pending.push({
         reliability,
         channel,
         payload: parts[0]!,
-        sequence: sequenced ? this.#takeSequence(channel) : 0,
+        sequence,
+        sequencingIndex: hasSequencingIndex(reliability) ? sequence : 0,
         messageNumber: isReliable(reliability) ? this.#takeMessageNumber() : 0,
         split: undefined,
         attempts: 0,
@@ -183,6 +185,7 @@ export class Session {
     // Split messages share one ordering sequence so reassembly cannot leave
     // gaps in the ordered channel.
     const sharedSequence = sequenced ? this.#takeSequence(channel) : 0;
+    const sequencingIndex = hasSequencingIndex(reliability) ? sharedSequence : 0;
     const splitId = this.#nextSplitId++ & 0xffff;
     parts.forEach((part, index) => {
       this.#pending.push({
@@ -190,6 +193,7 @@ export class Session {
         channel,
         payload: part,
         sequence: sharedSequence,
+        sequencingIndex,
         messageNumber: isReliable(reliability) ? this.#takeMessageNumber() : 0,
         split: { count: parts.length, id: splitId, index },
         attempts: 0,
@@ -203,7 +207,7 @@ export class Session {
     this.stats.datagramsReceived++;
 
     let r: BitReader;
-    let header: { ack: boolean; nak: boolean; sequence: number };
+    let header: ReturnType<typeof readDatagramHeader>;
     try {
       r = new BitReader(bytes);
       header = readDatagramHeader(r);
@@ -211,20 +215,20 @@ export class Session {
       return; // malformed datagram: drop, never kill the session
     }
 
-    if (header.ack || header.nak) {
+    if (header.kind === "ack" || header.kind === "nak") {
       let sequences: number[];
       try {
-        sequences = decodeAckBody(r);
+        sequences = readRangeList(r);
       } catch {
         return;
       }
-      if (header.nak) this.#onNak(sequences);
+      if (header.kind === "nak") this.#onNak(sequences);
       else this.#onAck(sequences, now);
       return;
     }
 
     this.#acks.add(header.sequence);
-    this.#trackReceived(header.sequence);
+    this.#trackReceived(header.sequence, now);
 
     while (r.remaining >= 8) {
       let packet: EncapsulatedPacket | null;
@@ -243,7 +247,7 @@ export class Session {
   /** Push queued acks/packets out immediately (used for handshake replies). */
   flush(now = this.#now()): void {
     if (this.state === "closed") return;
-    if (this.#acks.size > 0) this.#flushAcks();
+    if (this.#acks.size > 0) this.#flushAcks(now);
     this.#flush(now);
   }
 
@@ -285,7 +289,7 @@ export class Session {
 
   #takeSequence(channel: number): number {
     const current = this.#channelSeq.get(channel) ?? 0;
-    this.#channelSeq.set(channel, (current + 1) & 0xffff);
+    this.#channelSeq.set(channel, (current + 1) & 0xffffff);
     return current;
   }
 
@@ -297,11 +301,11 @@ export class Session {
 
   #nextDatagramSequence(): number {
     const value = this.#nextDatagram;
-    this.#nextDatagram = (this.#nextDatagram + 1) & 0xffff;
+    this.#nextDatagram = (this.#nextDatagram + 1) & 0xffffff;
     return value;
   }
 
-  #trackReceived(sequence: number): void {
+  #trackReceived(sequence: number, now: number): void {
     if (this.#firstRecv) {
       this.#firstRecv = false;
       this.#highestRecv = sequence;
@@ -309,14 +313,14 @@ export class Session {
       return;
     }
 
-    if (seqAfter(sequence, this.#highestRecv)) {
+    if (seqAfter24(sequence, this.#highestRecv)) {
       const missing: number[] = [];
-      let cursor = (this.#highestRecv + 1) & 0xffff;
+      let cursor = (this.#highestRecv + 1) & 0xffffff;
       while (cursor !== sequence && missing.length < 64) {
         if (!this.#received.has(cursor)) missing.push(cursor);
-        cursor = (cursor + 1) & 0xffff;
+        cursor = (cursor + 1) & 0xffffff;
       }
-      if (missing.length > 0) this.#sendAcknowledgement(missing, true);
+      if (missing.length > 0) this.#sendAcknowledgement(missing, true, now);
       this.#highestRecv = sequence;
     }
 
@@ -383,24 +387,25 @@ export class Session {
 
     if (packet.sequence === state.expected) {
       this.#hooks.onUser(packet.payload, now);
-      state.expected = (state.expected + 1) & 0xffff;
+      state.expected = (state.expected + 1) & 0xffffff;
 
       for (;;) {
         const next = state.buffer.get(state.expected);
         if (!next) break;
         state.buffer.delete(state.expected);
         this.#hooks.onUser(next.payload, now);
-        state.expected = (state.expected + 1) & 0xffff;
+        state.expected = (state.expected + 1) & 0xffffff;
       }
-    } else if (seqAfter(packet.sequence, state.expected)) {
+    } else if (seqAfter24(packet.sequence, state.expected)) {
       if (state.buffer.size < 4096) state.buffer.set(packet.sequence, packet);
     }
   }
 
   #deliverSequenced(packet: EncapsulatedPacket, now: number): void {
+    const index = packet.sequencingIndex ?? packet.sequence;
     const last = this.#sequenced.get(packet.channel);
-    if (last === undefined || seqAfter(packet.sequence, last)) {
-      this.#sequenced.set(packet.channel, packet.sequence);
+    if (last === undefined || seqAfter24(index, last)) {
+      this.#sequenced.set(packet.channel, index);
       this.#hooks.onUser(packet.payload, now);
     }
   }
@@ -454,15 +459,15 @@ export class Session {
     this.#cwnd = Math.max(Defaults.minCwnd, Math.floor(this.#cwnd / 2));
   }
 
-  #flushAcks(): void {
+  #flushAcks(now: number): void {
     const sequences = [...this.#acks];
     this.#acks.clear();
-    this.#sendRaw(encodeAckDatagram(this.#nextDatagramSequence(), sequences));
+    this.#sendRaw(encodeAckDatagram(now & 0xffffffff, sequences));
     this.stats.acksSent++;
   }
 
-  #sendAcknowledgement(sequences: number[], nak: boolean): void {
-    this.#sendRaw(encodeAckDatagram(this.#nextDatagramSequence(), sequences, nak));
+  #sendAcknowledgement(sequences: number[], nak: boolean, now: number): void {
+    this.#sendRaw(encodeAckDatagram(now & 0xffffffff, sequences, nak));
     this.stats.acksSent++;
   }
 
@@ -470,7 +475,7 @@ export class Session {
     while (this.#pending.length > 0 && this.#unacked.size < this.#cwnd) {
       const batch: OutPacket[] = [];
       const encoded: Uint8Array[] = [];
-      let size = 3;
+      let size = DatagramHeaderBytes.data;
 
       while (this.#pending.length > 0) {
         const packet = this.#pending[0]!;
@@ -479,7 +484,7 @@ export class Session {
         // A lone oversized packet is a path-MTU probe, so it is allowed
         // through in its own datagram.
         if (size + frame.length > this.mtu && batch.length > 0) break;
-        if (frame.length + 3 > Defaults.maxDatagramSize) {
+        if (frame.length + DatagramHeaderBytes.data > Defaults.maxDatagramSize) {
           this.#pending.shift();
           continue;
         }
@@ -492,17 +497,8 @@ export class Session {
 
       if (batch.length === 0) continue;
 
-      const datagram = new Uint8Array(size);
-      datagram[0] = 0x80;
       const sequence = this.#nextDatagramSequence();
-      datagram[1] = (sequence >> 8) & 0xff;
-      datagram[2] = sequence & 0xff;
-
-      let offset = 3;
-      for (const frame of encoded) {
-        datagram.set(frame, offset);
-        offset += frame.length;
-      }
+      const datagram = encodeDataDatagram(sequence, now & 0xffffffff, encoded);
 
       this.#unacked.set(sequence, { sentAt: now, packets: batch });
       this.#sendRaw(datagram);
@@ -516,6 +512,7 @@ function toEncapsulated(packet: OutPacket): EncapsulatedPacket {
   const base = {
     reliability: packet.reliability,
     sequence: packet.sequence,
+    sequencingIndex: packet.sequencingIndex,
     channel: packet.channel,
     messageNumber: packet.messageNumber,
     payload: packet.payload,

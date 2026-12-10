@@ -23,7 +23,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified, 2 items open** |
+| 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified, 1 item open** |
 | 1 | Server core: sessions, streaming, deltas | planned |
 | 2 | SA-MP compat: handshake + RPC/sync codecs | planned |
 | 3 | Scripting: natives, callbacks, gamemodes | planned |
@@ -36,6 +36,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | Gate | Result |
 |---|---|
 | G1 bitstream | 1,000,000 round-trips, 0 failures, ~6 s |
+| G2 RakNet wire | 13 vectors byte-identical to RakNet 4.081's own BitStream |
 | G3 reliability | 200 ordered messages under 5% loss + 2% dup, exact order |
 | G4 fragmentation | 200 KB payload reassembled byte-identically |
 | G5 MTU | ladder falls back to 1200 on a clamped path |
@@ -45,8 +46,10 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | G9 C ABI | host + sample built with clang, loaded via `bun:ffi`, tick dispatched |
 | G10 license | SPDX on every source file |
 
-**Still open in Phase 0:** G2 (interop against the C++ RakNet oracle — the
-oracle is not vendored yet) and the Windows cross-build (needs `mingw-w64`).
+**Still open in Phase 0:** the Windows cross-build (needs `mingw-w64`). G2's
+oracle is fetched on demand by `native/raknet-peer/fetch.sh` and never
+committed; `bun run gate` diffs live against it when present and falls back to
+the recorded vectors otherwise.
 
 ## Layout
 
@@ -59,6 +62,7 @@ packages/amx          Pawn/AMX image header + section parser
 packages/plugin-sdk   TypeScript plugin host (scaffold)
 packages/persistence  SQLite accounts, bans, vehicles (scaffold)
 native/plugin-sdk     versioned C ABI, dlopen host, sample plugin
+native/raknet-peer    RakNet 4.081 wire oracle (source fetched, not committed)
 native/client         client module stub for the compile matrix
 native/toolchain      CMake toolchains: android-aarch64, linux, windows-mingw
 apps/server           runnable server with CLI flags
@@ -72,9 +76,11 @@ scripts               gate + license enforcement
 - **Sim first.** Reliability, ordering and fragmentation are proved against a
   deterministic in-memory network with loss, duplication, jitter and a path-MTU
   clamp, before touching a socket.
-- **Bit order.** RakNet packs bits least-significant-first inside each byte;
-  `BitWriter`/`BitReader` match that so SA-MP's bit-packed RPCs can be layered
-  on without a second codec.
+- **Bit order.** RakNet packs bits most-significant-first inside each byte, and
+  its aligned/`uint24_t`/generic integer writes mix endianness. `BitWriter` /
+  `BitReader` reproduce that exactly — verified byte for byte against RakNet
+  4.081's own `BitStream` — so SA-MP's bit-packed RPCs can be layered on
+  without a second codec.
 
 ## License
 

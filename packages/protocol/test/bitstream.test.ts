@@ -31,10 +31,10 @@ function maskFor(count: number): number {
 const ITERS = Number(process.env.FUZZ_ITERS ?? 200_000);
 
 describe("BitWriter/BitReader", () => {
-  test("packs the first bit into the least significant bit (RakNet order)", () => {
+  test("packs the first bit into the most significant bit (RakNet order)", () => {
     const w = new BitWriter(1);
     w.writeBit(1).writeBit(0).writeBit(1).alignToByte();
-    expect([...w.toBytes()]).toEqual([0b0000_0101]);
+    expect([...w.toBytes()]).toEqual([0b1010_0000]);
     expect(w.bitLength).toBe(8);
   });
 

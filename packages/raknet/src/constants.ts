@@ -3,10 +3,15 @@
  *
  * RakNet transport constants.
  *
- * The engine ids below follow the RakNet 3.x baseline (as used by PocketMine
- * and the open.mp network stack). The SA-MP fork overrides a handful of them,
- * so the profile layer in @mysa/samp-compat owns the verified values and these
- * stay the stock defaults.
+ * The values and field widths here are taken from the vendored Oculus RakNet
+ * 4.x source `native/raknet-peer/vendor/raknet` — specifically
+ * `Source/InternalPacket.h`, `Source/PacketPriority.h`, `Source/BitStream.h`
+ * and `Source/ReliabilityLayer.cpp`. They are not guesses.
+ *
+ * The SA-MP 0.3.7 client ships an older RakNet fork whose datagram framing is
+ * simpler (no per-datagram timestamp, 16-bit datagram numbers). That fork is
+ * selected by a wire profile once real client captures are available; these
+ * constants describe the reference oracle we can test against today.
  */
 export const RAKNET_MAGIC: Uint8Array = Uint8Array.from([
   0x00, 0xff, 0xff, 0x00, 0xfe, 0xfe, 0xfe, 0xfe, 0xfd, 0xfd, 0xfd, 0xfd, 0x12, 0x34, 0x56, 0x78,
@@ -14,26 +19,66 @@ export const RAKNET_MAGIC: Uint8Array = Uint8Array.from([
 
 export const PROTOCOL_VERSION = 5;
 
+/**
+ * `PacketReliability` from PacketPriority.h. Only the receipt-less variants
+ * are used by this transport; the `_WITH_ACK_RECEIPT` values are carried so a
+ * foreign peer's packets decode correctly and are never silently mismapped.
+ */
 export const Reliability = {
   Unreliable: 0,
   UnreliableSequenced: 1,
   Reliable: 2,
   ReliableOrdered: 3,
   ReliableSequenced: 4,
+  UnreliableWithAckReceipt: 5,
+  ReliableWithAckReceipt: 6,
+  ReliableOrderedWithAckReceipt: 7,
 } as const;
+
+export const NUMBER_OF_RELIABILITIES = 8;
 
 export type ReliabilityId = (typeof Reliability)[keyof typeof Reliability];
 
-export function hasSequence(reliability: ReliabilityId): boolean {
+/** Reliable types (retransmitted until acked). */
+export function isReliable(reliability: ReliabilityId): boolean {
+  return (
+    reliability === Reliability.Reliable ||
+    reliability === Reliability.ReliableOrdered ||
+    reliability === Reliability.ReliableSequenced ||
+    reliability === Reliability.ReliableWithAckReceipt ||
+    reliability === Reliability.ReliableOrderedWithAckReceipt
+  );
+}
+
+/** Types that carry a 24-bit `reliableMessageNumber`. */
+export function hasMessageNumber(reliability: ReliabilityId): boolean {
+  return isReliable(reliability);
+}
+
+/** Types that carry a 24-bit `sequencingIndex` (before the ordering index). */
+export function hasSequencingIndex(reliability: ReliabilityId): boolean {
   return (
     reliability === Reliability.UnreliableSequenced ||
-    reliability === Reliability.ReliableOrdered ||
     reliability === Reliability.ReliableSequenced
   );
 }
 
-export function isReliable(reliability: ReliabilityId): boolean {
-  return reliability >= Reliability.Reliable;
+/** Types that carry a 24-bit `orderingIndex` + 8-bit `orderingChannel`. */
+export function hasOrdering(reliability: ReliabilityId): boolean {
+  return (
+    reliability === Reliability.UnreliableSequenced ||
+    reliability === Reliability.ReliableSequenced ||
+    reliability === Reliability.ReliableOrdered ||
+    reliability === Reliability.ReliableOrderedWithAckReceipt
+  );
+}
+
+/**
+ * Backwards-compatible helper: types whose ordering/sequencing index is taken
+ * from the channel sequence counter.
+ */
+export function hasSequence(reliability: ReliabilityId): boolean {
+  return hasOrdering(reliability);
 }
 
 export const SystemId = {
@@ -80,17 +125,42 @@ export const Defaults = {
   initialRttMs: 120,
 } as const;
 
-/** Datagram header flag bits. */
-export const DatagramFlag = {
-  Valid: 0x80,
-  Ack: 0x40,
-  Nak: 0x20,
+/**
+ * Datagram header geometry from `DatagramHeaderFormat::Serialize` in
+ * ReliabilityLayer.cpp, built with `INCLUDE_TIMESTAMP_WITH_DATAGRAMS == 1`.
+ *
+ * Data: valid, ack, nak, pair, continuous, needsBAndAS (6 bits) → align →
+ *       sourceSystemTime (u32 LE) → datagramNumber (u24 LE)  = 8 bytes
+ * Ack:  valid, ack, hasBAndAS (3 bits) → align → timestamp (u32 LE) = 5 bytes
+ * Nak:  valid, ack, nak (3 bits) → align                      = 1 byte
+ */
+export const DatagramHeaderBytes = {
+  data: 8,
+  ack: 5,
+  nak: 1,
 } as const;
 
+/** DatagramSequenceNumberType is `uint24_t` under the UDT congestion manager. */
+export const MAX_DATAGRAM_SEQUENCE = 0xffffff;
+export const MAX_MESSAGE_NUMBER = 0xffffff;
+export const MAX_ORDERING_INDEX = 0xffffff;
+
+/** Only 5 bits of ordering channel are representable. */
+export const MAX_ORDERING_CHANNELS = 32;
+
 /**
- * Sequence comparison with 16-bit wrap-around: true when `a` is newer than `b`.
+ * 24-bit sequence comparison: true when `a` is newer than `b`.
  * Assumes a window smaller than half the sequence space.
  */
+export function seqAfter24(a: number, b: number): boolean {
+  return a !== b && ((a - b) & 0xffffff) < 0x800000;
+}
+
+export function seqDistance24(a: number, b: number): number {
+  return (a - b) & 0xffffff;
+}
+
+/** 16-bit variant, retained for callers that model older forks. */
 export function seqAfter(a: number, b: number): boolean {
   return a !== b && ((a - b) & 0xffff) < 0x8000;
 }
