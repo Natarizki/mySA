@@ -9,13 +9,58 @@
         "typescript": "^5.9.3",
       },
     },
+    "apps/server": {
+      "name": "@mysa/app-server",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mysa/samp-compat": "workspace:*",
+        "@mysa/server": "workspace:*",
+      },
+    },
+    "packages/amx": {
+      "name": "@mysa/amx",
+      "version": "0.0.0",
+    },
     "packages/protocol": {
       "name": "@mysa/protocol",
       "version": "0.0.0",
     },
+    "packages/raknet": {
+      "name": "@mysa/raknet",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mysa/protocol": "workspace:*",
+      },
+    },
+    "packages/samp-compat": {
+      "name": "@mysa/samp-compat",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mysa/protocol": "workspace:*",
+      },
+    },
+    "packages/server": {
+      "name": "@mysa/server",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mysa/protocol": "workspace:*",
+        "@mysa/raknet": "workspace:*",
+        "@mysa/samp-compat": "workspace:*",
+      },
+    },
   },
   "packages": {
+    "@mysa/amx": ["@mysa/amx@workspace:packages/amx"],
+
+    "@mysa/app-server": ["@mysa/app-server@workspace:apps/server"],
+
     "@mysa/protocol": ["@mysa/protocol@workspace:packages/protocol"],
+
+    "@mysa/raknet": ["@mysa/raknet@workspace:packages/raknet"],
+
+    "@mysa/samp-compat": ["@mysa/samp-compat@workspace:packages/samp-compat"],
+
+    "@mysa/server": ["@mysa/server@workspace:packages/server"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

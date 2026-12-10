@@ -9,47 +9,72 @@ a plugin system with a C ABI plus AMX/Pawn support.
 > from Rockstar Games or Take-Two Interactive. "Grand Theft Auto" and "San
 > Andreas" are trademarks of their respective owners.
 
+## Quick start
+
+```sh
+bun install
+bun run dev -- --port 7777 --rcon secret
+```
+
+The server answers legacy SA-MP queries on the same UDP port, so it can be
+listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
+
 ## Status
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo, RakNet transport, query/RCON, oracle, toolchains | in progress |
-| 1 | Server core: sessions, 30 Hz tick, streaming, deltas | planned |
-| 2 | SA-MP compat (L0 listing → L1 join → L2 sync) | planned |
+| 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified, 2 items open** |
+| 1 | Server core: sessions, streaming, deltas | planned |
+| 2 | SA-MP compat: handshake + RPC/sync codecs | planned |
 | 3 | Scripting: natives, callbacks, gamemodes | planned |
 | 4 | CEF resources + UI bridge + browser preview | planned |
-| 5 | Plugin SDK: C ABI, AMX/Pawn | planned |
-| 6 | Client: Win32 ASI, Android, Linux | planned |
+| 5 | Plugin SDK: TS host, AMX/Pawn VM | C ABI done |
+| 6 | Client: Win32 ASI, Android, Linux | spec + stub |
 
-Gate results for Phase 0 are tracked in `bun run gate`.
+### Phase 0 gate (measured on Termux, aarch64)
+
+| Gate | Result |
+|---|---|
+| G1 bitstream | 1,000,000 round-trips, 0 failures, ~6 s |
+| G3 reliability | 200 ordered messages under 5% loss + 2% dup, exact order |
+| G4 fragmentation | 200 KB payload reassembled byte-identically |
+| G5 MTU | ladder falls back to 1200 on a clamped path |
+| G6 query/RCON | byte-exact 0.3.7/DL info, players, rules, ping, RCON |
+| G7 server | real UDP round trip against `@mysa/server` |
+| G9 AMX | header parsed, sections sliced, malformed images rejected |
+| G9 C ABI | host + sample built with clang, loaded via `bun:ffi`, tick dispatched |
+| G10 license | SPDX on every source file |
+
+**Still open in Phase 0:** G2 (interop against the C++ RakNet oracle — the
+oracle is not vendored yet) and the Windows cross-build (needs `mingw-w64`).
 
 ## Layout
 
 ```
-packages/protocol     bitstream, varints, packet ids, schemas
-packages/raknet       RakNet transport (handshake, reliability, splits, MTU)
-packages/samp-compat  SA-MP 0.3.7 / 0.3.DL codecs, query, RCON
-packages/server       UDP host, sessions, tick loop, entities, streaming
-packages/amx          Pawn/AMX loader (header parse, opcodes)
-packages/plugin-sdk   TypeScript plugin host
-packages/persistence  SQLite accounts, bans, vehicles
-native/raknet-peer    C++ RakNet oracle and UDP capture proxy
-native/plugin-sdk     versioned C ABI and host loader
-native/client         client stubs per target
-native/toolchain      CMake toolchains: android-aarch64, linux-x86_64, windows-mingw
-tools/                load bots, compat matrix reporter
+packages/protocol     bitstream, varints, packet schemas + registry
+packages/raknet       RakNet transport: handshake, reliability, splits, MTU
+packages/samp-compat  SA-MP 0.3.7 / 0.3.DL profiles, query, RCON
+packages/server       UDP host, query/RCON, tick loop, player registry
+packages/amx          Pawn/AMX image header + section parser
+packages/plugin-sdk   TypeScript plugin host (scaffold)
+packages/persistence  SQLite accounts, bans, vehicles (scaffold)
+native/plugin-sdk     versioned C ABI, dlopen host, sample plugin
+native/client         client module stub for the compile matrix
+native/toolchain      CMake toolchains: android-aarch64, linux, windows-mingw
+apps/server           runnable server with CLI flags
+scripts               gate + license enforcement
 ```
 
-## Commands
+## Design notes
 
-```sh
-bun install
-bun run gate        # license hygiene + typecheck + fuzz gate
-bun test            # fast test run (FUZZ_ITERS=200k by default)
-FUZZ_ITERS=1000000 bun test packages/protocol
-```
-
-Requires Bun ≥ 1.4. The native side needs clang, cmake and ninja.
+- **One wire.** RakNet carries both legacy SA-MP clients and our own client;
+  no dual stack, no second handshake to debug.
+- **Sim first.** Reliability, ordering and fragmentation are proved against a
+  deterministic in-memory network with loss, duplication, jitter and a path-MTU
+  clamp, before touching a socket.
+- **Bit order.** RakNet packs bits least-significant-first inside each byte;
+  `BitWriter`/`BitReader` match that so SA-MP's bit-packed RPCs can be layered
+  on without a second codec.
 
 ## License
 
@@ -60,7 +85,7 @@ MPL is file-level copyleft: changes to files in this repository must be
 published under MPL-2.0. **Your gamemodes, CEF resources and plugins are
 separate works** and may be licensed however you like.
 
-`native/plugin-sdk/include/mysa/plugin.h` is intended to be consumed by your
-plugin as part of a Larger Work (MPL-2.0 §3.2), so compiling against it does
-not by itself place your plugin under MPL-2.0. Consult `LICENSE` for the exact
-terms; this README is not legal advice.
+`native/plugin-sdk/include/mysa/plugin.h` is intended to be consumed as part of
+a Larger Work (MPL-2.0 §3.2), so compiling against it does not by itself place
+your plugin under MPL-2.0. Consult `LICENSE` for the exact terms; this README is
+not legal advice.

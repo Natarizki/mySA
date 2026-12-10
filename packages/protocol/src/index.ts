@@ -3,4 +3,6 @@
  */
 export * from "./bitstream.ts";
 export * from "./ids.ts";
+export * from "./registry.ts";
+export * from "./schema.ts";
 export * from "./varint.ts";

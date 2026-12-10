@@ -13,6 +13,11 @@ const steps: Step[] = [
     cmd: ["bun", "test", "packages/protocol"],
     env: { FUZZ_ITERS: "1000000" },
   },
+  { name: "G3/G4/G5 transport", cmd: ["bun", "test", "packages/raknet"] },
+  { name: "G6 query/RCON", cmd: ["bun", "test", "packages/samp-compat"] },
+  { name: "G7 server over UDP", cmd: ["bun", "test", "packages/server"] },
+  { name: "G9 AMX header", cmd: ["bun", "test", "packages/amx"] },
+  { name: "G9 native C ABI", cmd: ["bun", "run", "native/build.ts"] },
 ];
 
 let failed = 0;

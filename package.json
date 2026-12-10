@@ -5,10 +5,12 @@
   "license": "MPL-2.0",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "test": "bun test",
+    "dev": "bun run apps/server/src/main.ts",
     "typecheck": "bun x tsc -p tsconfig.json --noEmit",
     "gate": "bun run scripts/gate.ts"
   },
