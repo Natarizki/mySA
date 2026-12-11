@@ -25,7 +25,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 |---|---|---|
 | 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified** |
 | 1 | Server core: sessions, streaming, deltas | **core verified** |
-| 2 | SA-MP compat: handshake + RPC/sync codecs | planned |
+| 2 | SA-MP compat: handshake + RPC/sync codecs | **codecs verified, transport pending** |
 | 3 | Scripting: natives, callbacks, gamemodes | planned |
 | 4 | CEF resources + UI bridge + browser preview | planned |
 | 5 | Plugin SDK: TS host, AMX/Pawn VM | C ABI done |
@@ -48,6 +48,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | G9 C ABI | host + sample built with clang, loaded via `bun:ffi`, tick dispatched |
 | G9 Windows | client DLL via the `windows-mingw` CMake toolchain, PE32+ x86-64 exports verified |
 | G10 license | SPDX on every source file |
+| G11 netcode | legacy framing, wire primitives, RPC/sync golden vectors |
 
 Phase 0 is complete. The G2 oracle is fetched on demand by
 `native/raknet-peer/fetch.sh` and never committed; `bun run gate` diffs live
