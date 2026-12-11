@@ -132,14 +132,23 @@ export class Host {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
+
+    let notified = false;
     for (const session of this.#sessions.values()) {
       if (session.state === "connected") {
         session.sendControl(encodeDisconnectionNotification());
         session.flush();
+        notified = true;
       }
       session.close("host-closed");
     }
     this.#sessions.clear();
+
+    // The disconnect notification is a single unreliable datagram. Give the
+    // socket a moment to transmit it before the descriptor is closed, otherwise
+    // the peer only notices the departure on its 10 s timeout.
+    if (notified) await new Promise((resolve) => setTimeout(resolve, 50));
+
     await this.link.close();
   }
 

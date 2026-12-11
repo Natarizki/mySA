@@ -3,4 +3,5 @@
  */
 export * from "./server.ts";
 export * from "./tick.ts";
+export * from "./players.ts";
 export * from "./world.ts";

@@ -19,6 +19,8 @@ import {
   type RuleEntry,
   type ServerInfo,
 } from "@mysa/samp-compat";
+import { EntityWorld } from "@mysa/world";
+import { PlayerManager } from "./players.ts";
 import { Ticker, type TickStats } from "./tick.ts";
 import { World } from "./world.ts";
 
@@ -32,11 +34,15 @@ export interface ServerConfig {
   readonly rconPassword?: string;
   readonly motd?: string;
   readonly tickMs?: number;
+  /** Streaming cell edge in metres. Default 300. */
+  readonly cellSize?: number;
 }
 
 export class Server {
   readonly host: Host;
   readonly world = new World();
+  readonly sim: EntityWorld;
+  readonly players: PlayerManager;
   readonly config: Required<Pick<ServerConfig, "hostname" | "gamemode" | "language" | "maxPlayers">> &
     ServerConfig;
   readonly ticker: Ticker;
@@ -52,10 +58,24 @@ export class Server {
       maxPlayers: config.maxPlayers ?? 100,
     };
     this.ticker = new Ticker(config.tickMs ?? 33);
+    this.sim = new EntityWorld({ cellSize: config.cellSize ?? 300 });
 
     this.host = new Host(link, "server", {
       motd: config.motd ?? `${this.config.hostname} | ${this.config.gamemode}`,
       onRawPacket: (from, bytes) => this.#handleRaw(from, bytes),
+      // These fire only after the host exists and ticking has begun, by which
+      // point `players` is assigned below.
+      onConnect: (session) => this.players.onConnect(session),
+      onDisconnect: (session, reason) => this.players.onDisconnect(session, reason),
+      onPacket: (session, payload) => this.players.onPacket(session, payload),
+    });
+
+    this.players = new PlayerManager({
+      host: this.host,
+      world: this.sim,
+      roster: this.world,
+      tickRate: Math.round(1000 / (config.tickMs ?? 33)),
+      maxPlayers: this.config.maxPlayers,
     });
   }
 
@@ -74,7 +94,10 @@ export class Server {
   }
 
   startTicking(): void {
-    this.ticker.start((now) => this.host.tick(now));
+    this.ticker.start((now) => {
+      this.host.tick(now);
+      this.players.tick(this.sim.tick());
+    });
   }
 
   stopTicking(): void {
@@ -187,13 +210,16 @@ export class Server {
             .map((player) => `#${player.id} ${player.name} (${player.score})`)
             .join(", ") || "No players online.";
         break;
+      case "entities":
+        message = `${this.sim.size} entities in ${this.players.spawnedCount} sessions`;
+        break;
       case "say":
         message = args.length
           ? "Chat delivery lands with the SA-MP sync layer (Phase 2)."
           : "usage: say <message>";
         break;
       case "help":
-        message = "commands: status, players, say <text>, help";
+        message = "commands: status, players, entities, say <text>, help";
         break;
       case "":
         message = "empty command";

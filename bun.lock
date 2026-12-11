@@ -48,6 +48,13 @@
         "@mysa/samp-compat": "workspace:*",
       },
     },
+    "packages/world": {
+      "name": "@mysa/world",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mysa/protocol": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@mysa/amx": ["@mysa/amx@workspace:packages/amx"],
@@ -61,6 +68,8 @@
     "@mysa/samp-compat": ["@mysa/samp-compat@workspace:packages/samp-compat"],
 
     "@mysa/server": ["@mysa/server@workspace:packages/server"],
+
+    "@mysa/world": ["@mysa/world@workspace:packages/world"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

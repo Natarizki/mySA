@@ -24,7 +24,7 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Repo, RakNet transport, query/RCON, AMX, C ABI | **verified** |
-| 1 | Server core: sessions, streaming, deltas | planned |
+| 1 | Server core: sessions, streaming, deltas | **core verified** |
 | 2 | SA-MP compat: handshake + RPC/sync codecs | planned |
 | 3 | Scripting: natives, callbacks, gamemodes | planned |
 | 4 | CEF resources + UI bridge + browser preview | planned |
@@ -42,6 +42,8 @@ listed in a server browser. `bun run gate` runs the whole Phase 0 gate.
 | G5 MTU | ladder falls back to 1200 on a clamped path |
 | G6 query/RCON | byte-exact 0.3.7/DL info, players, rules, ping, RCON |
 | G7 server | real UDP round trip against `@mysa/server` |
+| G8 world | entity versions, spatial grid, hysteresis, delta masks, byte budget |
+| G8 session | native client joins over UDP: Hello → Welcome → spawn, update, removal |
 | G9 AMX | header parsed, sections sliced, malformed images rejected |
 | G9 C ABI | host + sample built with clang, loaded via `bun:ffi`, tick dispatched |
 | G9 Windows | client DLL via the `windows-mingw` CMake toolchain, PE32+ x86-64 exports verified |
@@ -66,7 +68,8 @@ A missing optional tool skips its check instead of failing the gate.
 ## Layout
 
 ```
-packages/protocol     bitstream, varints, packet schemas + registry
+packages/protocol     bitstream, varints, packet schemas, native protocol
+packages/world        entities, spatial grid, interest management, deltas
 packages/raknet       RakNet transport: handshake, reliability, splits, MTU
 packages/samp-compat  SA-MP 0.3.7 / 0.3.DL profiles, query, RCON
 packages/server       UDP host, query/RCON, tick loop, player registry
@@ -88,6 +91,14 @@ scripts               gate + license enforcement
 - **Sim first.** Reliability, ordering and fragmentation are proved against a
   deterministic in-memory network with loss, duplication, jitter and a path-MTU
   clamp, before touching a socket.
+- **Streaming with hysteresis.** Entities enter a viewer's interest set in a
+  3×3 cell ring and leave only at 5×5, so a player pacing a cell boundary does
+  not see objects pop in and out. Each client owns a per-field generation
+  baseline; the server sends only fields that changed, under a byte budget, and
+  deferred entities keep their baseline for the next tick.
+- **Quantized wire.** Native positions are 1/8 m, velocities 1/100 m/s and
+  angles 1/65536 turn, so a position-only update is 11 bytes and a full spawn
+  around 31.
 - **Bit order.** RakNet packs bits most-significant-first inside each byte, and
   its aligned/`uint24_t`/generic integer writes mix endianness. `BitWriter` /
   `BitReader` reproduce that exactly — verified byte for byte against RakNet
